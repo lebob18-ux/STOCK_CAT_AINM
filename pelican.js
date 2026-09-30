@@ -168,9 +168,40 @@ function reinitialiserFicheEtSaisies() {
 
 /**
  * ==============================================================================
- * 4. CHARGEMENT DES DONNÉES (Excel PELICAN1.xlsx & Stock Supabase)
+ * 4. CHARGEMENT DES DONNÉES (Catalogue Supabase catalogue_plan & Stock Supabase stock_K1)
  * ==============================================================================
  */
+async function chargerCatalogueSupabase() {
+    if (!window.supabaseClient) return [];
+    const taille = 1000; // Supabase limite à 1000 lignes par requête
+    let tout = [];
+    for (let debut = 0; ; debut += taille) {
+        const { data, error } = await window.supabaseClient
+            .from('catalogue_plan')
+            .select('pelican, plan, rep, intitule, symbole, quantite, designation')
+            .order('id')
+            .range(debut, debut + taille - 1);
+        if (error) {
+            console.warn("⚠️ Impossible de charger catalogue_plan :", error.message);
+            break;
+        }
+        tout = tout.concat(data);
+        if (data.length < taille) break;
+    }
+    return tout.map(r => {
+        let rep = String(r.rep || "").trim();
+        return {
+            pelican: r.pelican || "",
+            plan: String(r.plan || "").trim(),
+            rep: (rep === "" || rep === "******") ? "000000" : rep,
+            intitule: r.intitule || "",
+            symbole: String(r.symbole || "").trim(),
+            quantite: r.quantite || 1,
+            designation: r.designation || ""
+        };
+    });
+}
+
 window.addEventListener('DOMContentLoaded', () => {
     const fallbackLoader = setTimeout(masquerLoader, 3000);
 
@@ -188,29 +219,7 @@ window.addEventListener('DOMContentLoaded', () => {
     mettreAJourProgression(40);
 
     Promise.all([
-        fetch(GITHUB_BASE_URL + 'PELICAN1.xlsx')
-            .then(res => {
-                if (!res.ok) throw new Error("Erreur réseau PELICAN1.xlsx");
-                return res.arrayBuffer();
-            })
-            .then(buffer => {
-                mettreAJourProgression(80);
-                let workbook = XLSX.read(buffer, { type: 'array' });
-                let donneesBrutes = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
-                return donneesBrutes.filter(row => row && row.PLAN !== undefined && String(row.PLAN).trim() !== "").map(row => ({
-                    pelican: String(row.PELICAN || "").trim(),
-                    plan: String(row.PLAN || "").trim(),
-                    rep: (String(row.REP || "").trim() === "" || String(row.REP || "").trim() === "******") ? "000000" : String(row.REP || "").trim(),
-                    intitule: String(row.INT_PLAN || "").trim(),
-                    symbole: String(row.SYMBOLE_ECLATE || "").trim(),
-                    quantite: parseInt(row.QUANTITE) || 1,
-                    designation: String(row.DESIGNATION || "").trim()
-                }));
-            })
-            .catch(err => {
-                console.warn("⚠️ Impossible de charger PELICAN1.xlsx :", err);
-                return [];
-            }),
+        chargerCatalogueSupabase(),
         window.supabaseClient ? window.supabaseClient.from('stock_K1').select('*').then(res => res.data || []) : Promise.resolve([])
     ]).then(([planData, stockSupabase]) => {
         cataloguePlanGlobal = planData || [];
@@ -668,4 +677,130 @@ async function validerMouvementStock() {
  */
 function imprimerFichePelican() {
     window.print();
+}
+
+/**
+ * ==============================================================================
+ * 8. CRÉATION D'UN SYMBOLE SY (table catalogue_plan)
+ * ==============================================================================
+ */
+function creerLigneCreationSy(valeur) {
+    let div = document.createElement('div');
+    div.style.cssText = "padding: 10px; cursor: pointer; font-size: 14px; background: #e8f5e9; color: #1b5e20; font-weight: bold; border-top: 1px solid #c3e6cb;";
+    div.textContent = `➕ Créer le symbole « ${valeur} »`;
+    div.addEventListener('click', () => ouvrirModalCreationSy(valeur));
+    return div;
+}
+
+function ouvrirModalCreationSy(valeurInitiale) {
+    let overlay = document.getElementById('modalCreationSy');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'modalCreationSy';
+        overlay.style.cssText = "display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 99999;";
+        const champ = "width: 100%; padding: 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;";
+        const label = "font-size: 12px; font-weight: bold; display: block; margin-bottom: 3px;";
+        overlay.innerHTML = `
+            <div style="background: white; padding: 20px; border-radius: 8px; width: 90%; max-width: 400px; max-height: 90%; overflow-y: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.2);">
+                <h3 style="margin-top: 0; color: #0056b3; font-size: 16px;">➕ Créer un symbole SY</h3>
+                <div style="margin-bottom: 10px;">
+                    <label style="${label}">N° SY (obligatoire) :</label>
+                    <input type="text" id="newSySymbole" style="${champ}">
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label style="${label}">Désignation (obligatoire) :</label>
+                    <input type="text" id="newSyDesignation" style="${champ}">
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label style="${label}">Plan (facultatif) :</label>
+                    <input type="text" id="newSyPlan" inputmode="numeric" style="${champ}">
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label style="${label}">Repère (000000 si aucun) :</label>
+                    <input type="text" id="newSyRep" value="000000" style="${champ}">
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label style="${label}">Quantité requise :</label>
+                    <input type="number" id="newSyQuantite" value="1" min="1" inputmode="numeric" style="${champ}">
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" onclick="validerCreationSy()" style="background: #28a745; color: white; border: none; padding: 10px; border-radius: 4px; font-size: 13px; cursor: pointer; flex: 1; font-weight: bold;">Créer</button>
+                    <button type="button" onclick="fermerModalCreationSy()" style="background: #6c757d; color: white; border: none; padding: 10px; border-radius: 4px; font-size: 13px; cursor: pointer; flex: 1;">Annuler</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+    }
+    document.getElementById('newSySymbole').value = valeurInitiale || '';
+    document.getElementById('newSyDesignation').value = '';
+    document.getElementById('newSyPlan').value = '';
+    document.getElementById('newSyRep').value = '000000';
+    document.getElementById('newSyQuantite').value = '1';
+    overlay.style.display = 'flex';
+}
+
+function fermerModalCreationSy() {
+    let overlay = document.getElementById('modalCreationSy');
+    if (overlay) overlay.style.display = 'none';
+}
+
+async function validerCreationSy() {
+    if (!window.supabaseClient) { alert("Connexion Supabase non disponible."); return; }
+
+    let symbole = document.getElementById('newSySymbole').value.trim();
+    let designation = document.getElementById('newSyDesignation').value.trim();
+    let plan = document.getElementById('newSyPlan').value.trim();
+    let rep = document.getElementById('newSyRep').value.trim() || "000000";
+    let quantite = parseInt(document.getElementById('newSyQuantite').value) || 1;
+
+    if (!symbole) { alert("Le N° SY est obligatoire."); return; }
+    if (!designation) { alert("La désignation est obligatoire."); return; }
+
+    let memeSymbole = cataloguePlanGlobal.filter(c =>
+        String(c.symbole || "").trim().toLowerCase() === symbole.toLowerCase()
+    );
+    if (memeSymbole.some(c => String(c.plan || "").trim() === plan)) {
+        alert("Ce symbole existe déjà avec ce plan. Recherche-le dans la barre SY.");
+        return;
+    }
+    if (memeSymbole.length > 0 && !confirm("Ce symbole existe déjà sur un autre plan. Le créer quand même pour ce plan ?")) {
+        return;
+    }
+
+    let refPlan = plan ? cataloguePlanGlobal.find(c => String(c.plan || "").trim() === plan) : null;
+    let ligne = {
+        pelican: refPlan ? refPlan.pelican : "",
+        plan: plan,
+        rep: rep,
+        intitule: refPlan ? refPlan.intitule : "",
+        symbole: symbole,
+        quantite: quantite,
+        designation: designation,
+        created_by: localStorage.getItem('pelican_user_email') || 'inconnu'
+    };
+
+    let { data, error } = await window.supabaseClient
+        .from('catalogue_plan')
+        .insert([ligne])
+        .select();
+
+    if (error) { alert("Erreur Supabase : " + error.message); return; }
+
+    let cree = (data && data.length > 0) ? data[0] : ligne;
+    let articleCree = {
+        pelican: cree.pelican || "",
+        plan: String(cree.plan || "").trim(),
+        rep: cree.rep || "000000",
+        intitule: cree.intitule || "",
+        symbole: String(cree.symbole || "").trim(),
+        quantite: cree.quantite || 1,
+        designation: cree.designation || ""
+    };
+    cataloguePlanGlobal.push(articleCree);
+
+    fermerModalCreationSy();
+    let input = document.getElementById('inputSymboleJson');
+    if (input) input.value = articleCree.symbole;
+    let sugg = document.getElementById('suggestionsJson');
+    if (sugg) sugg.innerHTML = '';
+    if (typeof afficherFicheJson === 'function') afficherFicheJson(articleCree);
 }
