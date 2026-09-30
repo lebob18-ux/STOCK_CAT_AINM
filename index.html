@@ -214,7 +214,6 @@
     <!-- SECTION : SCRIPTS JAVASCRIPT ET FONCTIONS MÉTIER ISOLÉES          -->
     <!-- ================================================================= -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="pelican.js"></script>
 
     <script>
@@ -317,7 +316,11 @@
 
             let uniques = [...new Map(matches.map(item => [item.symbole || item.plan, item])).values()].slice(0, 10);
             if (uniques.length === 0) {
-                container.innerHTML = '<div style="padding: 10px; color: #777; font-size: 13px; background: white; border: 1px solid #ddd; border-radius: 4px;">Aucun symbole SY trouvé</div>';
+                let boite = document.createElement('div');
+                boite.style.cssText = "background: white; border: 1px solid #ddd; border-radius: 4px;";
+                boite.innerHTML = '<div style="padding: 10px; color: #777; font-size: 13px;">Aucun symbole SY trouvé</div>';
+                boite.appendChild(creerLigneCreationSy(document.getElementById('inputSymboleJson').value.trim()));
+                container.appendChild(boite);
                 return;
             }
 
@@ -356,6 +359,11 @@
                 });
                 wrapper.appendChild(div);
             });
+            let saisie = document.getElementById('inputSymboleJson').value.trim();
+            let symboleExact = cataloguePlanGlobal.some(c =>
+                String(c.symbole || "").trim().toLowerCase() === saisie.toLowerCase()
+            );
+            if (saisie && !symboleExact) wrapper.appendChild(creerLigneCreationSy(saisie));
             container.appendChild(wrapper);
         }
 
