@@ -380,20 +380,27 @@
             let defaut = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22200%22%3E%3Crect width=%22320%22 height=%22200%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 font-size=%2214%22 fill=%22%23aaa%22%3EChargement miniature...%3C/text%3E%3C/svg%3E';
             img.src = defaut;
 
-            if (window.supabaseClient && article.symbole) {
-                let symbolePropre = String(article.symbole).trim();
-                window.supabaseClient.storage.from('MIGNATURE_K1').createSignedUrl(`${symbolePropre}.jpg`, 60)
-                    .then(({ data }) => {
-                        if (data && data.signedUrl && articleJsonCourant.symbole === article.symbole) {
-                            img.src = data.signedUrl;
-                        } else {
-                            img.src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22200%22%3E%3Crect width=%22320%22 height=%22200%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 font-size=%2214%22 fill=%22%23aaa%22%3EImage introuvable%3C/text%3E%3C/svg%3E';
-                        }
-                    })
-                    .catch(() => {
-                        img.src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22200%22%3E%3Crect width=%22320%22 height=%22200%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 font-size=%2214%22 fill=%22%23aaa%22%3EImage introuvable%3C/text%3E%3C/svg%3E';
-                    });
+if (window.supabaseClient && article.symbole) {
+    let symbolePropre = String(article.symbole).trim();
+    window.supabaseClient.storage.from('MIGNATURE_K1').createSignedUrl(`${symbolePropre}.jpg`, 3600)
+        .then(({ data, error }) => {
+            if (articleJsonCourant.symbole !== article.symbole) return;
+            if (error || !data || !data.signedUrl) {
+                let msg = (error && error.message) ? error.message : 'URL vide';
+                console.warn('Miniature KO :', symbolePropre, error);
+                img.src = 'data:image/svg+xml,' + encodeURIComponent(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#eee"/><text x="50%" y="45%" text-anchor="middle" font-size="12" fill="#c00">' + symbolePropre + '.jpg</text><text x="50%" y="60%" text-anchor="middle" font-size="11" fill="#c00">' + msg.replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</text></svg>'
+                );
+                return;
             }
+            img.src = data.signedUrl;
+        })
+        .catch((e) => {
+            img.src = 'data:image/svg+xml,' + encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#eee"/><text x="50%" y="50%" text-anchor="middle" font-size="12" fill="#c00">Exception : ' + String(e.message || e).replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</text></svg>'
+            );
+        });
+}
 
             let existants = stockGlobal.filter(s => 
                 String(s.plan || "").trim() === String(article.plan || "").trim() &&
