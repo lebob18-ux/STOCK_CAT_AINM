@@ -97,8 +97,11 @@
             <div style="background: #f1f3f5; padding: 12px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #ced4da;">
                 <div style="position: relative;">
                     <label style="display: block; font-weight: bold; font-size: 13px; color: #0056b3; margin-bottom: 4px;">🔍 Recherche SY / SYMBOLE :</label>
-                    <input type="text" id="inputSymboleJson" inputmode="numeric" placeholder="Ex: bob..." style="width: 100%; padding: 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
-                    <div id="suggestionsJson" style="position: absolute; left: 0; right: 0; z-index: 1000;"></div>
+<div style="display: flex; gap: 8px;">
+    <input type="text" id="inputSymboleJson" inputmode="numeric" placeholder="Ex: bob..." style="flex: 1; min-width: 0; padding: 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+    <button type="button" onclick="ouvrirScanSy()" style="background: #0056b3; color: white; border: none; padding: 0 14px; border-radius: 4px; font-size: 18px; cursor: pointer;">📷</button>
+</div>                    
+<div id="suggestionsJson" style="position: absolute; left: 0; right: 0; z-index: 1000;"></div>
                 </div>
             </div>
 
@@ -209,14 +212,113 @@
             </div>
         </div>
     </div>
-
+<div id="scanOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.92); z-index: 99999; flex-direction: column; justify-content: center; align-items: center; padding: 15px; box-sizing: border-box;">
+    <p style="color: white; font-family: sans-serif; font-size: 14px; margin: 0 0 10px 0;">Visez le QR code du symbole SY</p>
+    <video id="scanVideo" playsinline muted style="width: 100%; max-width: 400px; border-radius: 8px; background: #000;"></video>
+    <p id="scanMsg" style="color: #ffc107; font-family: sans-serif; font-size: 13px; min-height: 18px;"></p>
+    <button type="button" onclick="fermerScanSy()" style="background: #6c757d; color: white; border: none; padding: 12px 30px; border-radius: 6px; font-size: 14px; font-weight: bold; cursor: pointer;">Annuler</button>
+</div>
     <!-- ================================================================= -->
     <!-- SECTION : SCRIPTS JAVASCRIPT ET FONCTIONS MÉTIER ISOLÉES          -->
     <!-- ================================================================= -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script src="pelican.js"></script>
 
     <script>
+
+    /* ---------------------------------------------------- */
+/* Scanner QR code (SY)                                  */
+/* ---------------------------------------------------- */
+let scanStream = null;
+let scanActif = false;
+
+async function ouvrirScanSy() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Caméra non disponible (HTTPS requis).");
+        return;
+    }
+    let overlay = document.getElementById('scanOverlay');
+    let video = document.getElementById('scanVideo');
+    document.getElementById('scanMsg').textContent = '';
+
+    try {
+        scanStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+        });
+    } catch (e) {
+        alert("Accès caméra refusé : " + e.message);
+        return;
+    }
+
+    video.srcObject = scanStream;
+    await video.play();
+    overlay.style.display = 'flex';
+    scanActif = true;
+
+    let detector = null;
+    if ('BarcodeDetector' in window) {
+        try { detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) {}
+    }
+    let canvas = document.createElement('canvas');
+    let ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const boucle = async () => {
+        if (!scanActif) return;
+        if (video.readyState >= 2 && video.videoWidth) {
+            let texte = null;
+            try {
+                if (detector) {
+                    let codes = await detector.detect(video);
+                    if (codes.length) texte = codes[0].rawValue;
+                } else if (typeof jsQR === 'function') {
+                    let echelle = Math.min(1, 640 / video.videoWidth);
+                    canvas.width = Math.round(video.videoWidth * echelle);
+                    canvas.height = Math.round(video.videoHeight * echelle);
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    let imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    let r = jsQR(imgData.data, imgData.width, imgData.height);
+                    if (r) texte = r.data;
+                }
+            } catch (e) {}
+            if (texte) {
+                if (navigator.vibrate) navigator.vibrate(100);
+                fermerScanSy();
+                traiterScanSy(texte);
+                return;
+            }
+        }
+        setTimeout(() => requestAnimationFrame(boucle), 100);
+    };
+    boucle();
+}
+
+function fermerScanSy() {
+    scanActif = false;
+    if (scanStream) {
+        scanStream.getTracks().forEach(t => t.stop());
+        scanStream = null;
+    }
+    let video = document.getElementById('scanVideo');
+    if (video) video.srcObject = null;
+    document.getElementById('scanOverlay').style.display = 'none';
+}
+
+function traiterScanSy(texte) {
+    let sy = String(texte).trim();
+    document.getElementById('inputSymboleJson').value = sy;
+    let article = cataloguePlanGlobal.find(c =>
+        String(c.symbole || "").trim().toLowerCase() === sy.toLowerCase()
+    );
+    if (article) {
+        document.getElementById('suggestionsJson').innerHTML = '';
+        afficherFicheJson(article);
+    } else {
+        // Symbole inconnu : affiche "Aucun symbole" + bouton "Créer le symbole"
+        afficherSuggestionsJson();
+    }
+}
         /* ---------------------------------------------------- */
         /* Fonction 1 : Gestion du basculement entre les onglets */
         /* ---------------------------------------------------- */
